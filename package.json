@@ -1,7 +1,7 @@
 {
   "name": "kirakira-parfait",
   "version": "1.0.0",
-  "description": "つくろう！どうぶつもりの キラキラパフェやさん - 小学校低学年向けクッキング＆パフェタワー物理パズルゲーム",
+  "description": "どうぶつのパフェやさん - 小学校低学年向けクッキング＆パフェタワー物理パズルゲーム",
   "main": "index.html",
   "scripts": {
     "test": "node --test --experimental-test-coverage",
