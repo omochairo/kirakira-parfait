@@ -17,13 +17,24 @@ test('getSpoonAmplitude: カップの上端より少し外まで動く', () => {
   assert.ok(L.getSpoonAmplitude(280) > 140);
 });
 
-test('getSpawnY: カップからの落ちる距離は画面の高さに依らず一定・上端で止まる', () => {
-  // 背の高い画面と低い画面で、カップの上端からの距離が同じ
-  const tall = 900 - 40 - 145; // topY（stageHeight 900）
-  const short = 520 - 40 - 145; // topY（stageHeight 520）
-  assert.equal(tall - L.getSpawnY(tall), short - L.getSpawnY(short));
-  // とても低い画面では 30 で止まる
-  assert.equal(L.getSpawnY(120), 30);
+test('getSpawnY: カップかタワーの高いほうから一定の距離（画面の大きさに依らない・天井を作らない）', () => {
+  // タワーが無いとき: カップの上端から 110
+  assert.equal(L.getSpawnY(225), 115);
+  assert.equal(L.getSpawnY(142), 32);
+  // タワーがカップより高いとき: タワーのいちばん上から 110（画面の上より上にもなる）
+  assert.equal(L.getSpawnY(142, 40), -70);
+  // タワーがカップより低いときはカップの上端が基準
+  assert.equal(L.getSpawnY(142, 200), 32);
+});
+
+test('getTowerTopY: 着地した材料のいちばん上', () => {
+  assert.equal(L.getTowerTopY([]), Infinity);
+  assert.equal(L.getTowerTopY([
+    { inCup: true, isGrounded: true, y: 300, radius: 20 },
+    { inCup: true, isGrounded: false, y: 50, radius: 20 },
+    { inCup: false, isGrounded: true, y: 10, radius: 20 },
+    { inCup: true, isSettled: true, y: 200, radius: 25 }
+  ]), 175);
 });
 
 test('getViewScale: 低いタワーは 1・高いタワーで縮む・下限 0.5', () => {

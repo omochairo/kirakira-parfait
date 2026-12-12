@@ -149,10 +149,23 @@ const ParfaitGameLogic = (function () {
   }
 
   /**
-   * 材料の落ちはじめの y（カップの上端から一定の距離。画面の大きさで落ちる距離が変わらないようにする）
+   * 材料の落ちはじめの y: カップの上端とタワーのいちばん上の、高いほうから一定の距離。
+   * 画面の大きさで落ちる距離も、積める高さの天井も変わらないようにする（画面の外になったら描画で引いて見せる）
    */
-  function getSpawnY(cupTopY, minY = 30, gap = 190) {
-    return Math.max(minY, cupTopY - gap);
+  function getSpawnY(cupTopY, towerTopY = Infinity, gap = 110) {
+    const base = Number.isFinite(towerTopY) ? Math.min(cupTopY, towerTopY) : cupTopY;
+    return base - gap;
+  }
+
+  /**
+   * カップの中で着地・静止している材料のいちばん上の y（無ければ Infinity）
+   */
+  function getTowerTopY(bodies) {
+    let top = Infinity;
+    for (const b of bodies || []) {
+      if (b.inCup && (b.isGrounded || b.isSettled)) top = Math.min(top, b.y - b.radius);
+    }
+    return top;
   }
 
   /**
@@ -517,6 +530,7 @@ const ParfaitGameLogic = (function () {
     getSpoonX,
     getSpoonAmplitude,
     getSpawnY,
+    getTowerTopY,
     getViewScale,
     getDayStars
   };

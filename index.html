@@ -1280,7 +1280,7 @@
       const aimed = Number.isFinite(dropX);
       const startX = aimed ? dropX : cx + (Math.random() - 0.5) * 40;
       // 落ちはじめはカップの上端から一定の距離（画面の高さで落ちる距離が変わらない）
-      const startY = ParfaitGameLogic.getSpawnY(cupGeom.topY);
+      const startY = currentSpawnY();
 
       const body = ParfaitPhysics.createBody(ing, startX, startY, {
         vx: aimed ? (Math.random() - 0.5) * 0.3 : (Math.random() - 0.5) * 1.5,
@@ -1295,6 +1295,11 @@
 
     /* ゆらゆらスプーン: おみせやさん・たかさチャレンジでは、材料をスプーンに乗せ、タップした位置で落とす */
     let spoon = null; // { ingId, startedAt, periodMs }
+
+    // 落ちはじめの y（カップの縁かタワーのいちばん上の高いほうから一定の距離）
+    function currentSpawnY() {
+      return ParfaitGameLogic.getSpawnY(cupGeom.topY, ParfaitGameLogic.getTowerTopY(bodies));
+    }
 
     function usesSpoon() {
       return State.mode === 'shop' || State.mode === 'height';
@@ -1375,11 +1380,14 @@
 
     function updateViewScale(rect) {
       const pivotY = cupGeom.cy + selectedCup.stemHeight + 14;
-      let highest = Infinity;
-      for (const b of bodies) {
-        if (b.inCup && (b.isGrounded || b.isSettled)) highest = Math.min(highest, b.y - b.radius);
+      const highest = ParfaitGameLogic.getTowerTopY(bodies);
+      let target = ParfaitGameLogic.getViewScale(highest, pivotY, rect.height);
+      // スプーンを持っている間は、スプーンの材料も画面に入れる（上に少しだけ余白）
+      if (spoon) {
+        const ing = ParfaitGameLogic.INGREDIENTS.find(i => i.id === spoon.ingId);
+        const spoonTop = currentSpawnY() - (ing ? ing.radius : 28) - 6;
+        target = Math.min(target, ParfaitGameLogic.getViewScale(spoonTop, pivotY, rect.height, 0.5, 0.01));
       }
-      const target = ParfaitGameLogic.getViewScale(highest, pivotY, rect.height);
       viewScale += (target - viewScale) * 0.1;
       if (Math.abs(target - viewScale) < 0.001) viewScale = target;
       view.left = cupGeom.cx - cupGeom.cx / viewScale;
@@ -1549,7 +1557,7 @@
       stageCtx.restore();
 
       // 4. ゆらゆらスプーン（いちばん手前）
-      drawSpoon(ParfaitGameLogic.getSpawnY(topY));
+      drawSpoon(currentSpawnY());
 
       stageCtx.restore();
     }
