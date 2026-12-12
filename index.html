@@ -1357,6 +1357,15 @@
       stageCtx.fillText('🥄', x + ing.radius * 0.9, spawnY - ing.radius * 0.6);
       stageCtx.font = `${Math.floor(ing.radius * 2.05)}px 'M PLUS Rounded 1c', 'Apple Color Emoji', 'Segoe UI Emoji', sans-serif`;
       stageCtx.fillText(ing.icon, x, spawnY);
+      // 案内（はじめての子が「押したのに落ちない」と迷わないように）
+      stageCtx.font = "900 15px 'M PLUS Rounded 1c', sans-serif";
+      stageCtx.lineWidth = 4;
+      stageCtx.strokeStyle = '#fff';
+      stageCtx.fillStyle = '#ff4d88';
+      // カップの縁のすぐ上（材料が積まれていなければ空いている所。積まれていたら材料の上に重ねて読めるよう白で縁どる）
+      const hintY = cupGeom.topY - 18;
+      stageCtx.strokeText('👆 タップで おとす！', cupGeom.cx, hintY);
+      stageCtx.fillText('👆 タップで おとす！', cupGeom.cx, hintY);
       stageCtx.restore();
     }
 
