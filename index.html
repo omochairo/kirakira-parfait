@@ -601,6 +601,38 @@
       color: #ff2a73;
     }
 
+    .day-picker {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding: 2px 2px 4px;
+      margin-top: -4px;
+    }
+    .day-chip {
+      flex: 0 0 auto;
+      border: 2px solid #ffb3cf;
+      background: #fff;
+      color: #c7255d;
+      border-radius: 14px;
+      padding: 4px 10px;
+      font-weight: 900;
+      font-size: 12px;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .day-chip.selected {
+      background: #ff699f;
+      border-color: #ff699f;
+      color: #fff;
+    }
+    .result-extra {
+      margin-top: 8px;
+      font-size: 13px;
+      font-weight: 800;
+      color: #b26a00;
+      line-height: 1.6;
+      text-align: center;
+    }
     .result-rank-text {
       font-size: 15px;
       background: #fff0f5;
@@ -818,6 +850,7 @@
         <button class="big-btn btn-shop" id="btn-start-shop">
           <span>🏬</span> おみせやさん で あそぶ
         </button>
+        <div class="day-picker" id="day-picker" aria-label="あそぶ ひを えらぶ"></div>
         <button class="big-btn btn-height" id="btn-start-height">
           <span>📏</span> たかさチャレンジ！
         </button>
@@ -890,6 +923,7 @@
         <div class="result-stars" id="result-stars">⭐⭐⭐</div>
         <div class="result-score" id="result-score">300 てん</div>
         <div class="result-rank-text" id="result-rank">でんせつの パフェマスター！✨</div>
+        <div class="result-extra" id="result-extra" style="display:none;"></div>
       </div>
 
       <!-- 新カップ解放通知 -->
@@ -1191,7 +1225,15 @@
     let selectedCup = ParfaitGameLogic.CUPS[0];
     // 進行状況（クリア回数・解放済みカップ・選択中カップ）をブラウザに保存して復元する
     const savedProgress = ParfaitGameLogic.loadProgress(localStorage);
+    let progress = savedProgress;
     let totalClears = savedProgress.totalClears;
+    let selectedDay = progress.maxDay;
+
+    function persistProgress() {
+      progress.totalClears = totalClears;
+      progress.selectedCupId = selectedCup ? selectedCup.id : progress.selectedCupId;
+      ParfaitGameLogic.saveProgress(localStorage, progress);
+    }
     ParfaitGameLogic.checkCupUnlock(totalClears, ParfaitGameLogic.CUPS);
     let cupGeom = null;
 
@@ -1199,10 +1241,14 @@
     const PX_PER_CM = 6;
     let currentHeightCm = 0;
     let bestHeightRecord = 0;
+    // 旧版のベスト（parfait_best_height）は、保存していたカップのベストとして 1 度だけ引き継ぐ（旧キーは消さない）
     try {
-      bestHeightRecord = parseInt(localStorage.getItem('parfait_best_height') || '0', 10) || 0;
-    } catch (e) {
-      bestHeightRecord = 0;
+      const oldBest = localStorage.getItem('parfait_best_height');
+      progress.bestByCup = ParfaitGameLogic.migrateBestHeight(oldBest, progress.selectedCupId || 'cup1', progress.bestByCup);
+    } catch (e) { /* 読めない環境では引き継がない */ }
+
+    function refreshBestForCup() {
+      bestHeightRecord = (selectedCup && progress.bestByCup[selectedCup.id]) || 0;
     }
 
     function resizeStage() {
@@ -1503,6 +1549,7 @@
       if (cupGeom) {
         const res = ParfaitPhysics.stepSimulation(bodies, cupGeom, { subSteps: 6 });
         if (res.spilledCount > 0) {
+          if (State.mode === 'shop' && !State.isServing) State.spilled = (State.spilled || 0) + res.spilledCount;
           sound.playFall();
           showStageToast('あっ！こぼれちゃった！💦');
         }
@@ -1564,7 +1611,31 @@
     const newRecordCardBanner = document.getElementById('new-record-card-banner');
 
     function updateTitleBestRecord() {
-      titleBestRecordText.textContent = `さいこうきろく：${bestHeightRecord}cm`;
+      titleBestRecordText.textContent = `このカップの さいこうきろく：${bestHeightRecord}cm`;
+      renderDayPicker();
+    }
+
+    function renderDayPicker() {
+      const box = document.getElementById('day-picker');
+      if (!box) return;
+      box.innerHTML = '';
+      if (progress.maxDay <= 1) { box.style.display = 'none'; return; }
+      box.style.display = 'flex';
+      if (selectedDay > progress.maxDay || selectedDay < 1) selectedDay = progress.maxDay;
+      for (let d = 1; d <= progress.maxDay; d++) {
+        const chip = document.createElement('button');
+        chip.className = `day-chip ${d === selectedDay ? 'selected' : ''}`;
+        const st = progress.dayStars[String(d)] || 0;
+        chip.textContent = `${d}にちめ ${st ? '⭐'.repeat(st) : '🆕'}`;
+        chip.addEventListener('click', () => {
+          sound.playClick();
+          selectedDay = d;
+          renderDayPicker();
+        });
+        box.appendChild(chip);
+      }
+      const sel = box.querySelector('.day-chip.selected');
+      if (sel && sel.scrollIntoView) sel.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
 
     function showStageToast(text, isRecord = false) {
@@ -1613,11 +1684,16 @@
       State.customerTurn = 0;
       State.totalScore = 0;
       State.isServing = false;
+      State.day = selectedDay;
+      State.dayConfig = ParfaitGameLogic.getDayConfig(State.day);
+      State.maxCustomers = State.dayConfig.customers;
+      State.netaUsed = false;
+      State.spilled = 0;
       bodies = [];
       customerPanel.style.display = 'flex';
       heightChallengePanel.style.display = 'none';
       btnServe.innerHTML = '<span>✨</span> はい、どうぞ！';
-      badgeText.textContent = `おみせやさん (1/${State.maxCustomers})`;
+      badgeText.textContent = `おみせやさん ${State.day}にちめ (1/${State.maxCustomers})`;
       switchScreen(screenGame);
       requestAnimationFrame(resizeStage);
       setTimeout(resizeStage, 120);
@@ -1634,7 +1710,7 @@
       customerPanel.style.display = 'none';
       heightChallengePanel.style.display = 'flex';
       document.getElementById('live-height-text').textContent = '0cm';
-      document.getElementById('live-best-badge').textContent = `👑 いままでのベスト：${bestHeightRecord}cm`;
+      document.getElementById('live-best-badge').textContent = `👑 このカップの ベスト：${bestHeightRecord}cm`;
       btnServe.innerHTML = '<span>📸</span> きろくを のこす！';
       badgeText.textContent = 'たかさチャレンジ！';
       switchScreen(screenGame);
@@ -1677,16 +1753,24 @@
       orderProgressKey = '';
       State.customerTurn++;
       spoon = null;
-      badgeText.textContent = `おみせやさん (${State.customerTurn}/${State.maxCustomers})`;
+      badgeText.textContent = `おみせやさん ${State.day}にちめ (${State.customerTurn}/${State.maxCustomers})`;
       bodies = [];
 
-      const cust = ParfaitGameLogic.CUSTOMERS[Math.floor(Math.random() * ParfaitGameLogic.CUSTOMERS.length)];
+      // へんてこ注文: 2 にちめから、1 日に 1 人まで、おばけさんが ネタ食材入りの注文をする
+      const cfg = State.dayConfig || ParfaitGameLogic.getDayConfig(1);
+      const isNetaOrder = !State.netaUsed && State.customerTurn >= 2 && Math.random() < cfg.netaChance;
+      if (isNetaOrder) State.netaUsed = true;
+      let cust = ParfaitGameLogic.CUSTOMERS[Math.floor(Math.random() * ParfaitGameLogic.CUSTOMERS.length)];
+      if (isNetaOrder) cust = { name: 'おばけさん', avatar: '👻' };
       State.currentCustomer = cust;
       customerAvatar.textContent = cust.avatar;
       customerAvatar.className = 'customer-avatar';
       customerName.textContent = `${cust.name} の ちゅうもん`;
 
-      State.order = ParfaitGameLogic.generateOrder(State.customerTurn, ParfaitGameLogic.INGREDIENTS);
+      // 1 日の 3 人目は 1 個ふえる（5 個が上限）
+      const len = Math.min(5, cfg.orderLen + (State.customerTurn === State.maxCustomers ? 1 : 0));
+      State.order = ParfaitGameLogic.generateOrder(State.customerTurn, ParfaitGameLogic.INGREDIENTS, len,
+        { netaCount: isNetaOrder ? 1 : 0 });
 
       orderItems.innerHTML = '';
       State.order.forEach((id, idx) => {
@@ -1770,8 +1854,9 @@
       const isNewRecord = ParfaitGameLogic.checkNewRecord(currentHeightCm, bestHeightRecord);
       if (isNewRecord) {
         bestHeightRecord = currentHeightCm;
-        try { localStorage.setItem('parfait_best_height', bestHeightRecord.toString()); } catch (e) { /* 保存できない環境では記録なしで続行 */ }
-        document.getElementById('live-best-badge').textContent = `👑 いままでのベスト：${bestHeightRecord}cm`;
+        progress.bestByCup[selectedCup.id] = bestHeightRecord;
+        persistProgress();
+        document.getElementById('live-best-badge').textContent = `👑 このカップの ベスト：${bestHeightRecord}cm`;
         updateTitleBestRecord();
         sound.playRecord();
       } else {
@@ -1779,6 +1864,7 @@
       }
       fireConfetti();
 
+      document.getElementById('result-extra').style.display = 'none';
       document.getElementById('result-badge-text').textContent = 'たかさきろく はっぴょう！';
       document.getElementById('result-title-text').textContent = 'パフェタワー かんせい！';
       document.getElementById('result-score').textContent = `${currentHeightCm} cm`;
@@ -1796,7 +1882,7 @@
       sound.playSuccess();
       fireConfetti();
       totalClears++;
-      ParfaitGameLogic.saveProgress(localStorage, { totalClears, selectedCupId: selectedCup.id });
+      persistProgress();
 
       const newlyUnlocked = ParfaitGameLogic.checkCupUnlock(totalClears, ParfaitGameLogic.CUPS);
       const banner = document.getElementById('cup-unlock-banner');
@@ -1815,8 +1901,21 @@
       document.getElementById('result-score').textContent = `${State.totalScore} てん`;
 
       const rank = ParfaitGameLogic.getShopRank(State.totalScore);
-      document.getElementById('result-stars').textContent = rank.stars;
+      const stars = ParfaitGameLogic.getDayStars(State.totalScore, State.maxCustomers * 100);
+      const prevMax = progress.maxDay;
+      progress = ParfaitGameLogic.recordDayResult(progress, State.day, stars);
+      persistProgress();
+      const opened = progress.maxDay > prevMax;
+      if (opened) selectedDay = progress.maxDay;
+      document.getElementById('result-stars').textContent = '⭐'.repeat(stars);
       document.getElementById('result-rank').textContent = rank.title;
+      const extra = [`${State.day}にちめ おしまい！`];
+      if (opened) extra.push(`🎉 ${progress.maxDay}にちめが ひらいたよ！（ちゅうもんが ふえるよ）`);
+      else if (stars < 2) extra.push('⭐2つで つぎの ひが ひらくよ！');
+      if (State.spilled > 0) extra.push(`💦 こぼれちゃった：${State.spilled}こ`);
+      const extraEl = document.getElementById('result-extra');
+      extraEl.innerHTML = extra.map(t => `<div>${t}</div>`).join('');
+      extraEl.style.display = 'block';
 
       switchScreen(screenResult);
     }
@@ -1825,6 +1924,7 @@
       const inCupBodies = bodies.filter(b => b.inCup);
       const res = ParfaitGameLogic.getFreeResult(inCupBodies.length);
       newRecordCardBanner.style.display = 'none';
+      document.getElementById('result-extra').style.display = 'none';
       document.getElementById('result-badge-text').textContent = 'じゆうにつくったよ！';
       document.getElementById('result-title-text').textContent = 'とくせいパフェ かんせい！';
       document.getElementById('result-stars').textContent = res.stars;
@@ -1849,7 +1949,9 @@
       currentCupNameLabel.textContent = `いまのカップ：${cup.name}`;
       stageCupName.textContent = cup.shortName;
       titleCupDisplay.textContent = cup.icon;
-      ParfaitGameLogic.saveProgress(localStorage, { totalClears, selectedCupId: cup.id });
+      persistProgress();
+      refreshBestForCup();
+      updateTitleBestRecord();
       updateCupGeometry();
       renderModalCupList();
     }
@@ -1934,7 +2036,7 @@
 
     document.getElementById('btn-retry').addEventListener('click', () => {
       sound.playClick();
-      if (State.mode === 'shop') startShopMode();
+      if (State.mode === 'shop') { selectedDay = State.day || selectedDay; startShopMode(); }
       else if (State.mode === 'height') startHeightMode();
       else startFreeMode();
     });
@@ -1956,10 +2058,12 @@
 
     document.getElementById('btn-reset-record').addEventListener('click', (e) => {
       e.stopPropagation();
-      if (!window.confirm('さいこうきろくを リセットしますか？')) return;
+      if (!window.confirm('このカップの さいこうきろくを リセットしますか？')) return;
       sound.playClick();
       bestHeightRecord = 0;
+      delete progress.bestByCup[selectedCup.id];
       try { localStorage.removeItem('parfait_best_height'); } catch (err) { /* 無視 */ }
+      persistProgress();
       updateTitleBestRecord();
       showStageToast('きろくを リセットしたよ！');
     });
