@@ -882,6 +882,7 @@
         <div class="height-best-badge" id="live-best-badge">
           👑 いままでのベスト：0cm
         </div>
+        <div class="height-best-badge" id="live-drops-left">🥄 のこり 12こ</div>
       </div>
 
       <!-- 物理パフェステージ -->
@@ -1307,6 +1308,7 @@
 
     function currentSpoonPeriod() {
       if (State.mode === 'shop') return ParfaitGameLogic.getDayConfig(State.day || 1).spoonPeriodMs;
+      if (State.mode === 'height') return ParfaitGameLogic.getHeightSpoonPeriod(State.heightDrops || 0);
       return ParfaitGameLogic.getDayConfig(1).spoonPeriodMs;
     }
 
@@ -1316,8 +1318,27 @@
       return ParfaitGameLogic.getSpoonX(now - spoon.startedAt, cupGeom.cx, amp, spoon.periodMs);
     }
 
+    // たかさチャレンジの数を 0 に戻す（やりなおし・ぜんぶすてる・カップの替え）。待っている自動の記録も取り消す
+    function resetHeightDrops() {
+      State.heightDrops = 0;
+      State.heightRun = (State.heightRun || 0) + 1;
+      updateDropsLeft();
+    }
+
+    // たかさチャレンジの のこりの数を出す
+    function updateDropsLeft() {
+      const el = document.getElementById('live-drops-left');
+      if (!el) return;
+      const left = Math.max(0, ParfaitGameLogic.HEIGHT_DROPS - (State.heightDrops || 0));
+      el.textContent = left > 0 ? `🥄 のこり ${left}こ` : '🥄 おしまい！';
+    }
+
     function putOnSpoon(ingId) {
       if (!cupGeom || State.isServing) return;
+      if (State.mode === 'height' && (State.heightDrops || 0) >= ParfaitGameLogic.HEIGHT_DROPS) {
+        showStageToast('12こ つかったよ！ きろくを みてね📏');
+        return;
+      }
       if (spoon) {
         // 乗っている材料を差し替える（往復の位置はそのまま）
         spoon.ingId = ingId;
@@ -1333,6 +1354,20 @@
       const ingId = spoon.ingId;
       spoon = null;
       spawnIngredient(ingId, x);
+      if (State.mode === 'height') {
+        State.heightDrops = (State.heightDrops || 0) + 1;
+        updateDropsLeft();
+        if (State.heightDrops >= ParfaitGameLogic.HEIGHT_DROPS) {
+          // さいごの 1 こが落ち着くのを待ってから、自動で記録を出す
+          showStageToast('さいごの 1こ！ どこまで のびるかな？');
+          const run = State.heightRun;
+          setTimeout(() => {
+            if (State.mode !== 'height' || State.isServing || State.heightRun !== run) return;
+            State.isServing = true;
+            showHeightResult();
+          }, 2600);
+        }
+      }
     }
 
     function onPaletteTap(ingId) {
@@ -1722,6 +1757,7 @@
       sound.startBgm();
       State.mode = 'height';
       State.isServing = false;
+      resetHeightDrops();
       bodies = [];
       currentHeightCm = 0;
       customerPanel.style.display = 'none';
@@ -1959,6 +1995,7 @@
       // ゲーム中に別のカップへ替えると積み上がりが崩れるので、材料はまっさらにする
       if (cupChanged && bodies.length > 0) {
         bodies = [];
+        if (State.mode === 'height') resetHeightDrops();
         if (screenGame.classList.contains('active')) {
           showStageToast('カップを かえたよ！まっさらな カップで つくろう！🥣');
         }
@@ -2047,6 +2084,7 @@
     btnClear.addEventListener('click', () => {
       sound.playClick();
       bodies = [];
+      if (State.mode === 'height' && !State.isServing) resetHeightDrops();
     });
 
     btnServe.addEventListener('click', submitParfait);

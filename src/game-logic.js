@@ -394,16 +394,29 @@ const ParfaitGameLogic = (function () {
     return currentHeight > best;
   }
 
+  // たかさチャレンジは 1 回 12 こまで。真ん中にそろえると 100cm ほど、ずれるほど低くなる
+  const HEIGHT_DROPS = 12;
+  const HEIGHT_RANK_CLOUD = 75;
+  const HEIGHT_RANK_TOP = 95;
+
+  /**
+   * たかさチャレンジのスプーンの往復の速さ（落とした数が増えるほど速くなる。2400ms → 1200ms）
+   */
+  function getHeightSpoonPeriod(dropsUsed) {
+    const n = Math.min(HEIGHT_DROPS, Math.max(0, Math.floor(Number(dropsUsed) || 0)));
+    return Math.round(2400 - (1200 * n) / HEIGHT_DROPS);
+  }
+
   /**
    * 高さチャレンジの称号取得
    */
   function getHeightRank(heightCm) {
-    if (heightCm >= 90) {
+    if (heightCm >= HEIGHT_RANK_TOP) {
       return {
         stars: '🌈👑⭐⭐⭐',
         title: 'うちゅうまで とどく！ きせきの パフェタワー！🚀'
       };
-    } else if (heightCm >= 70) {
+    } else if (heightCm >= HEIGHT_RANK_CLOUD) {
       return {
         stars: '👑👑⭐⭐⭐',
         title: 'くもの うえまで！ ちょうでんせつの パフェタワー！☁️'
@@ -521,6 +534,8 @@ const ParfaitGameLogic = (function () {
     calculateHeight,
     checkNewRecord,
     getHeightRank,
+    HEIGHT_DROPS,
+    getHeightSpoonPeriod,
     saveProgress,
     loadProgress,
     normalizeProgress,

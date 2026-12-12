@@ -96,10 +96,11 @@ test('evaluateParfait: ネタ食材入りの注文どおりなら だいせい�
   assert.equal(res.score, 100);
 });
 
-test('getHeightRank: 70cm・90cm の段が増え、50cm の称号は残る', () => {
-  assert.ok(L.getHeightRank(90).title.includes('うちゅう'));
-  assert.ok(L.getHeightRank(70).title.includes('くも'));
-  assert.ok(L.getHeightRank(69).title.includes('そらまで'));
+test('getHeightRank: 75cm・95cm の段が増え、50cm の称号は残る', () => {
+  assert.ok(L.getHeightRank(95).title.includes('うちゅう'));
+  assert.ok(L.getHeightRank(94).title.includes('くも'));
+  assert.ok(L.getHeightRank(75).title.includes('くも'));
+  assert.ok(L.getHeightRank(74).title.includes('そらまで'));
   assert.ok(L.getHeightRank(50).title.includes('そらまで'));
 });
 
@@ -146,4 +147,13 @@ test('recordDayResult: 星 2 以上で次の日が開き、星は良いほうを
   assert.equal(p.maxDay, 3);
   p = L.recordDayResult(p, 1, 1);
   assert.equal(p.maxDay, 3);
+});
+
+test('たかさチャレンジ: 12 こまで・落とすほどスプーンが速くなる', () => {
+  assert.strictEqual(L.HEIGHT_DROPS, 12);
+  assert.strictEqual(L.getHeightSpoonPeriod(0), 2400);
+  assert.strictEqual(L.getHeightSpoonPeriod(12), 1200);
+  assert.strictEqual(L.getHeightSpoonPeriod(99), 1200);
+  assert.ok(L.getHeightSpoonPeriod(6) < L.getHeightSpoonPeriod(5));
+  assert.strictEqual(L.getHeightSpoonPeriod('x'), 2400);
 });
