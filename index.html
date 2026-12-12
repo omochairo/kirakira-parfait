@@ -1224,17 +1224,20 @@
       }
     }
 
-    function spawnIngredient(ingId) {
+    function spawnIngredient(ingId, dropX = null) {
       const ing = ParfaitGameLogic.INGREDIENTS.find(i => i.id === ingId);
       if (!ing || !cupGeom) return;
 
       const rect = stageWrap.getBoundingClientRect();
       const cx = rect.width / 2;
-      const startX = cx + (Math.random() - 0.5) * 40;
-      const startY = 30;
+      // スプーンから落とすときは狙った x のまま（横の初速も小さく）、じゆうにつくるは真ん中あたりから
+      const aimed = Number.isFinite(dropX);
+      const startX = aimed ? dropX : cx + (Math.random() - 0.5) * 40;
+      // 落ちはじめはカップの上端から一定の距離（画面の高さで落ちる距離が変わらない）
+      const startY = ParfaitGameLogic.getSpawnY(cupGeom.topY);
 
       const body = ParfaitPhysics.createBody(ing, startX, startY, {
-        vx: (Math.random() - 0.5) * 1.5,
+        vx: aimed ? (Math.random() - 0.5) * 0.3 : (Math.random() - 0.5) * 1.5,
         vy: 2.5,
         rot: (Math.random() - 0.5) * 0.4,
         vRot: (Math.random() - 0.5) * 0.08
@@ -1244,24 +1247,110 @@
       sound.playPop(1 + bodies.length * 0.05);
     }
 
-    // 目盛り線（ものさしルーラー）とベスト記録ラインの描画
+    /* ゆらゆらスプーン: おみせやさん・たかさチャレンジでは、材料をスプーンに乗せ、タップした位置で落とす */
+    let spoon = null; // { ingId, startedAt, periodMs }
+
+    function usesSpoon() {
+      return State.mode === 'shop' || State.mode === 'height';
+    }
+
+    function currentSpoonPeriod() {
+      if (State.mode === 'shop') return ParfaitGameLogic.getDayConfig(State.day || 1).spoonPeriodMs;
+      return ParfaitGameLogic.getDayConfig(1).spoonPeriodMs;
+    }
+
+    function currentSpoonX(now = performance.now()) {
+      if (!spoon || !cupGeom) return null;
+      const amp = ParfaitGameLogic.getSpoonAmplitude(selectedCup.topWidth);
+      return ParfaitGameLogic.getSpoonX(now - spoon.startedAt, cupGeom.cx, amp, spoon.periodMs);
+    }
+
+    function putOnSpoon(ingId) {
+      if (!cupGeom || State.isServing) return;
+      if (spoon) {
+        // 乗っている材料を差し替える（往復の位置はそのまま）
+        spoon.ingId = ingId;
+      } else {
+        spoon = { ingId, startedAt: performance.now(), periodMs: currentSpoonPeriod() };
+      }
+      sound.playClick();
+    }
+
+    function dropFromSpoon() {
+      if (!spoon || State.isServing) return;
+      const x = currentSpoonX();
+      const ingId = spoon.ingId;
+      spoon = null;
+      spawnIngredient(ingId, x);
+    }
+
+    function onPaletteTap(ingId) {
+      if (usesSpoon()) putOnSpoon(ingId);
+      else spawnIngredient(ingId);
+    }
+
+    function drawSpoon(spawnY) {
+      if (!spoon) return;
+      const ing = ParfaitGameLogic.INGREDIENTS.find(i => i.id === spoon.ingId);
+      const x = currentSpoonX();
+      if (!ing || x === null) return;
+      stageCtx.save();
+      // 落ちる先のガイド（点線）
+      stageCtx.strokeStyle = 'rgba(255, 77, 136, 0.35)';
+      stageCtx.lineWidth = 2;
+      stageCtx.setLineDash([4, 6]);
+      stageCtx.beginPath();
+      stageCtx.moveTo(x, spawnY + ing.radius);
+      stageCtx.lineTo(x, cupGeom.bottomY);
+      stageCtx.stroke();
+      stageCtx.setLineDash([]);
+      // スプーンと材料
+      stageCtx.textAlign = 'center';
+      stageCtx.textBaseline = 'middle';
+      stageCtx.font = `${Math.floor(ing.radius * 1.6)}px 'Apple Color Emoji', 'Segoe UI Emoji', sans-serif`;
+      stageCtx.fillText('🥄', x + ing.radius * 0.9, spawnY - ing.radius * 0.6);
+      stageCtx.font = `${Math.floor(ing.radius * 2.05)}px 'M PLUS Rounded 1c', 'Apple Color Emoji', 'Segoe UI Emoji', sans-serif`;
+      stageCtx.fillText(ing.icon, x, spawnY);
+      stageCtx.restore();
+    }
+
+    /* タワーが高くなったら画面を引く（描画だけ。物理の座標は変えない） */
+    let viewScale = 1;
+    const view = { left: 0, right: 0, top: 0 };
+
+    function updateViewScale(rect) {
+      const pivotY = cupGeom.cy + selectedCup.stemHeight + 14;
+      let highest = Infinity;
+      for (const b of bodies) {
+        if (b.inCup && (b.isGrounded || b.isSettled)) highest = Math.min(highest, b.y - b.radius);
+      }
+      const target = ParfaitGameLogic.getViewScale(highest, pivotY, rect.height);
+      viewScale += (target - viewScale) * 0.1;
+      if (Math.abs(target - viewScale) < 0.001) viewScale = target;
+      view.left = cupGeom.cx - cupGeom.cx / viewScale;
+      view.right = cupGeom.cx + (rect.width - cupGeom.cx) / viewScale;
+      view.top = pivotY - pivotY / viewScale;
+      return pivotY;
+    }
+
+    // 目盛り線（ものさしルーラー）とベスト記録ラインの描画（座標は描画の倍率をかける前の世界の座標）
     function drawRulerAndRecord(rect, bottomY) {
-      const rulerX = rect.width - 32;
+      const rulerX = view.right - 32;
 
       stageCtx.save();
       // ルーラー背景ガイドライン
       stageCtx.strokeStyle = 'rgba(255, 140, 180, 0.35)';
       stageCtx.lineWidth = 2;
       stageCtx.beginPath();
-      stageCtx.moveTo(rulerX, 20);
+      stageCtx.moveTo(rulerX, view.top + 20);
       stageCtx.lineTo(rulerX, bottomY);
       stageCtx.stroke();
 
       // 5cm / 10cm ごとの目盛り
-      const maxCm = Math.floor(bottomY / PX_PER_CM);
+      const maxCm = Math.floor((bottomY - view.top) / PX_PER_CM);
       for (let cm = 5; cm <= maxCm; cm += 5) {
         const y = bottomY - cm * PX_PER_CM;
-        if (y < 20) break;
+        if (y < view.top + 20) break;
 
         const isMajor = cm % 10 === 0;
         stageCtx.strokeStyle = isMajor ? 'rgba(255, 80, 140, 0.7)' : 'rgba(255, 160, 190, 0.45)';
@@ -1284,40 +1373,40 @@
       // ベスト記録ラインの描画（bestHeightRecord > 0 のとき）
       if (bestHeightRecord > 0) {
         const bestY = bottomY - bestHeightRecord * PX_PER_CM;
-        if (bestY > 20) {
+        if (bestY > view.top + 20) {
           stageCtx.strokeStyle = '#ff9900';
           stageCtx.lineWidth = 2;
           stageCtx.setLineDash([6, 4]);
           stageCtx.beginPath();
-          stageCtx.moveTo(20, bestY);
-          stageCtx.lineTo(rect.width - 20, bestY);
+          stageCtx.moveTo(view.left + 20, bestY);
+          stageCtx.lineTo(view.right - 20, bestY);
           stageCtx.stroke();
           stageCtx.setLineDash([]);
 
           // 👑 ベストバッジ
           stageCtx.fillStyle = '#ff9900';
           stageCtx.beginPath();
-          stageCtx.roundRect(rect.width - 110, bestY - 10, 85, 20, 10);
+          stageCtx.roundRect(view.right - 110, bestY - 10, 85, 20, 10);
           stageCtx.fill();
 
           stageCtx.font = "900 10px 'M PLUS Rounded 1c', sans-serif";
           stageCtx.fillStyle = '#fff';
           stageCtx.textAlign = 'center';
           stageCtx.textBaseline = 'middle';
-          stageCtx.fillText(`👑 ${bestHeightRecord}cm`, rect.width - 67, bestY);
+          stageCtx.fillText(`👑 ${bestHeightRecord}cm`, view.right - 67, bestY);
         }
       }
 
       // 現在の高さライン（トッピングがある場合）
       if (currentHeightCm > 0) {
         const curY = bottomY - currentHeightCm * PX_PER_CM;
-        if (curY > 15) {
+        if (curY > view.top + 15) {
           stageCtx.strokeStyle = 'rgba(255, 60, 120, 0.45)';
           stageCtx.lineWidth = 1.5;
           stageCtx.setLineDash([3, 3]);
           stageCtx.beginPath();
-          stageCtx.moveTo(30, curY);
-          stageCtx.lineTo(rect.width - 45, curY);
+          stageCtx.moveTo(view.left + 30, curY);
+          stageCtx.lineTo(view.right - 45, curY);
           stageCtx.stroke();
           stageCtx.setLineDash([]);
         }
@@ -1333,6 +1422,13 @@
       if (!cupGeom) return;
       const cup = selectedCup;
       const { cx, cy, topY, bottomY, leftTopX, rightTopX, leftBotX, rightBotX } = cupGeom;
+
+      // タワーが高くなったら、カップの台座を軸に縮めて描く
+      const pivotY = updateViewScale(rect);
+      stageCtx.save();
+      stageCtx.translate(cx, pivotY);
+      stageCtx.scale(viewScale, viewScale);
+      stageCtx.translate(-cx, -pivotY);
 
       // ものさしルーラー＆記録ラインを描画（背景側）
       drawRulerAndRecord(rect, bottomY);
@@ -1394,6 +1490,11 @@
       stageCtx.moveTo(leftTopX + 8, topY + 12);
       stageCtx.lineTo(leftBotX + 8, bottomY - 10);
       stageCtx.stroke();
+
+      stageCtx.restore();
+
+      // 4. ゆらゆらスプーン（いちばん手前）
+      drawSpoon(ParfaitGameLogic.getSpawnY(topY));
 
       stageCtx.restore();
     }
@@ -1483,7 +1584,7 @@
           <span class="icon">${item.icon}</span>
           <span class="name">${item.name}</span>
         `;
-        btn.addEventListener('click', () => spawnIngredient(item.id));
+        btn.addEventListener('click', () => onPaletteTap(item.id));
         palette.appendChild(btn);
       });
     }
@@ -1491,6 +1592,8 @@
     function switchScreen(screen) {
       [screenTitle, screenGame, screenResult].forEach(s => s.classList.remove('active'));
       screen.classList.add('active');
+      spoon = null;
+      viewScale = 1;
       if (screen === screenTitle) {
         btnHome.style.display = 'none';
         badgeText.textContent = 'パフェやさん';
@@ -1573,6 +1676,7 @@
       State.isServing = false;
       orderProgressKey = '';
       State.customerTurn++;
+      spoon = null;
       badgeText.textContent = `おみせやさん (${State.customerTurn}/${State.maxCustomers})`;
       bodies = [];
 
@@ -1787,6 +1891,13 @@
       }
       lastTouchEnd = now;
     }, { passive: false });
+
+    // ステージのどこをタップしても、スプーンの今の位置で落とす
+    stageWrap.addEventListener('pointerdown', (e) => {
+      if (!usesSpoon() || !spoon) return;
+      e.preventDefault();
+      dropFromSpoon();
+    });
 
     document.getElementById('btn-start-shop').addEventListener('click', () => {
       sound.playClick();

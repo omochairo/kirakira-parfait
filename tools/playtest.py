@@ -22,11 +22,28 @@ with sync_playwright() as p:
     def toast():
         return pg.evaluate("(document.getElementById('stage-toast')||{}).textContent||''").strip()
 
-    def palette_click(icon):
+    def aim_and_drop(offset=0.0, tol=5):
+        # 新しい版（ゆらゆらスプーン）: スプーンが「カップの中心 + offset」に来たら、ステージをタップして落とす
+        has = pg.evaluate("typeof spoon !== 'undefined' && !!spoon")
+        if not has:
+            return None
+        box = pg.query_selector('#physics-stage-wrap').bounding_box()
+        for _ in range(400):
+            d = pg.evaluate(f"currentSpoonX() - cupGeom.cx - ({offset})")
+            if abs(d) < tol:
+                if w < 768:
+                    pg.touchscreen.tap(box['x'] + box['width'] / 2, box['y'] + 40)
+                else:
+                    pg.mouse.click(box['x'] + box['width'] / 2, box['y'] + 40)
+                return d
+            pg.wait_for_timeout(4)
+        return 'timeout'
+
+    def palette_click(icon, offset=0.0):
         btns = pg.query_selector_all('#palette .ing-btn')
         for bt in btns:
             if bt.query_selector('.icon').inner_text().strip() == icon:
-                bt.click(); return True
+                bt.click(); aim_and_drop(offset); return True
         return False
 
     # おみせやさん
@@ -58,6 +75,11 @@ with sync_playwright() as p:
         palette_click(icons[i % 10]); pg.wait_for_timeout(1300)
         hist.append(pg.inner_text('#live-height-text'))
     note('高さの推移', hist)
+    note('描画の倍率', pg.evaluate("typeof viewScale !== 'undefined' ? viewScale.toFixed(3) : 'なし'"),
+         'いちばん上の材料の画面での y', pg.evaluate("""(() => { if (typeof viewScale === 'undefined') return 'なし';
+           const c = bodies.filter(b => b.inCup); if (!c.length) return 'なし';
+           const top = Math.min(...c.map(b => b.y - b.radius)); const piv = cupGeom.cy + selectedCup.stemHeight + 14;
+           return Math.round(piv + (top - piv) * viewScale); })()"""))
     pg.screenshot(path=f'{out}/height_tower.png')
     pg.click('#btn-serve'); pg.wait_for_timeout(1200)
     note('高さ結果', pg.inner_text('#screen-result').replace('\n', ' / ')[:200])
