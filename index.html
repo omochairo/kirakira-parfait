@@ -370,6 +370,7 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 6px;
       flex-shrink: 0;
     }
     .height-meter-big {
@@ -388,6 +389,11 @@
       padding: 2px 10px;
       border-radius: 12px;
       border: 1px solid #ffd591;
+      white-space: nowrap;
+    }
+    @media (max-width: 400px) {
+      .height-challenge-panel { padding: 6px 10px; }
+      .height-best-badge { font-size: 12px; padding: 2px 8px; }
     }
 
     /* 物理パフェステージ（Canvas） */
@@ -880,7 +886,7 @@
           <span>📏</span><span id="live-height-text">0cm</span>
         </div>
         <div class="height-best-badge" id="live-best-badge">
-          👑 いままでのベスト：0cm
+          👑 ベスト：0cm
         </div>
         <div class="height-best-badge" id="live-drops-left">🥄 のこり 12こ</div>
       </div>
@@ -1394,7 +1400,13 @@
       stageCtx.textAlign = 'center';
       stageCtx.textBaseline = 'middle';
       stageCtx.font = `${Math.floor(ing.radius * 1.6)}px 'Apple Color Emoji', 'Segoe UI Emoji', sans-serif`;
-      stageCtx.fillText('🥄', x + ing.radius * 0.9, spawnY - ing.radius * 0.6);
+      // 右半分では左右を反転して材料の左に描く（柄が右のものさしに重ならないように）
+      const flip = x > cupGeom.cx;
+      stageCtx.save();
+      stageCtx.translate(x, spawnY - ing.radius * 0.6);
+      if (flip) stageCtx.scale(-1, 1);
+      stageCtx.fillText('🥄', ing.radius * 0.9, 0);
+      stageCtx.restore();
       stageCtx.font = `${Math.floor(ing.radius * 2.05)}px 'M PLUS Rounded 1c', 'Apple Color Emoji', 'Segoe UI Emoji', sans-serif`;
       stageCtx.fillText(ing.icon, x, spawnY);
       // 案内（はじめての子が「押したのに落ちない」と迷わないように）
@@ -1763,7 +1775,7 @@
       customerPanel.style.display = 'none';
       heightChallengePanel.style.display = 'flex';
       document.getElementById('live-height-text').textContent = '0cm';
-      document.getElementById('live-best-badge').textContent = `👑 このカップの ベスト：${bestHeightRecord}cm`;
+      document.getElementById('live-best-badge').textContent = `👑 ベスト：${bestHeightRecord}cm`;
       btnServe.innerHTML = '<span>📸</span> きろくを のこす！';
       badgeText.textContent = 'たかさチャレンジ！';
       switchScreen(screenGame);
@@ -1909,7 +1921,7 @@
         bestHeightRecord = currentHeightCm;
         progress.bestByCup[selectedCup.id] = bestHeightRecord;
         persistProgress();
-        document.getElementById('live-best-badge').textContent = `👑 このカップの ベスト：${bestHeightRecord}cm`;
+        document.getElementById('live-best-badge').textContent = `👑 ベスト：${bestHeightRecord}cm`;
         updateTitleBestRecord();
         sound.playRecord();
       } else {

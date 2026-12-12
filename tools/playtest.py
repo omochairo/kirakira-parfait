@@ -20,7 +20,8 @@ with sync_playwright() as p:
     pg.screenshot(path=f'{out}/00_title.png')
 
     def toast():
-        return pg.evaluate("(document.getElementById('stage-toast')||{}).textContent||''").strip()
+        # 見えている（.show の）ときだけ読む。消えた後も文字は残るので
+        return pg.evaluate("(() => { const t = document.getElementById('stage-toast'); return t && t.classList.contains('show') ? t.textContent : ''; })()").strip()
 
     def aim_and_drop(offset=0.0, tol=5):
         # 新しい版（ゆらゆらスプーン）: スプーンが「カップの中心 + offset」に来たら、ステージをタップして落とす
@@ -66,22 +67,24 @@ with sync_playwright() as p:
     note('おみせやさん所要', round(time.time() - t0, 1), '秒')
     pg.screenshot(path=f'{out}/shop_result.png')
 
-    # たかさチャレンジ（材料を順に 20 個）
+    # たかさチャレンジ（1 回 12 こまで。12 こ目の後は自動で記録が出る）
     pg.click('#btn-result-home'); pg.wait_for_timeout(600)
     pg.click('#btn-start-height'); pg.wait_for_timeout(800)
     icons = [bt.query_selector('.icon').inner_text().strip() for bt in pg.query_selector_all('#palette .ing-btn')]
     hist = []
-    for i in range(20):
+    for i in range(12):
         palette_click(icons[i % 10]); pg.wait_for_timeout(1300)
         hist.append(pg.inner_text('#live-height-text'))
+        if i == 10:
+            pg.screenshot(path=f'{out}/height_tower.png')
     note('高さの推移', hist)
     note('描画の倍率', pg.evaluate("typeof viewScale !== 'undefined' ? viewScale.toFixed(3) : 'なし'"),
          'いちばん上の材料の画面での y', pg.evaluate("""(() => { if (typeof viewScale === 'undefined') return 'なし';
            const c = bodies.filter(b => b.inCup); if (!c.length) return 'なし';
            const top = Math.min(...c.map(b => b.y - b.radius)); const piv = cupGeom.cy + selectedCup.stemHeight + 14;
            return Math.round(piv + (top - piv) * viewScale); })()"""))
-    pg.screenshot(path=f'{out}/height_tower.png')
-    pg.click('#btn-serve'); pg.wait_for_timeout(1200)
+    pg.wait_for_selector('#screen-result', state='visible', timeout=10000)
+    pg.wait_for_timeout(800)
     note('高さ結果', pg.inner_text('#screen-result').replace('\n', ' / ')[:200])
     pg.screenshot(path=f'{out}/height_result.png')
 
