@@ -370,6 +370,7 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 6px;
       flex-shrink: 0;
     }
     .height-meter-big {
@@ -388,6 +389,11 @@
       padding: 2px 10px;
       border-radius: 12px;
       border: 1px solid #ffd591;
+      white-space: nowrap;
+    }
+    @media (max-width: 400px) {
+      .height-challenge-panel { padding: 6px 10px; }
+      .height-best-badge { font-size: 12px; padding: 2px 8px; }
     }
 
     /* 物理パフェステージ（Canvas） */
@@ -601,6 +607,38 @@
       color: #ff2a73;
     }
 
+    .day-picker {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding: 2px 2px 4px;
+      margin-top: -4px;
+    }
+    .day-chip {
+      flex: 0 0 auto;
+      border: 2px solid #ffb3cf;
+      background: #fff;
+      color: #c7255d;
+      border-radius: 14px;
+      padding: 4px 10px;
+      font-weight: 900;
+      font-size: 12px;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .day-chip.selected {
+      background: #ff699f;
+      border-color: #ff699f;
+      color: #fff;
+    }
+    .result-extra {
+      margin-top: 8px;
+      font-size: 13px;
+      font-weight: 800;
+      color: #b26a00;
+      line-height: 1.6;
+      text-align: center;
+    }
     .result-rank-text {
       font-size: 15px;
       background: #fff0f5;
@@ -818,6 +856,7 @@
         <button class="big-btn btn-shop" id="btn-start-shop">
           <span>🏬</span> おみせやさん で あそぶ
         </button>
+        <div class="day-picker" id="day-picker" aria-label="あそぶ ひを えらぶ"></div>
         <button class="big-btn btn-height" id="btn-start-height">
           <span>📏</span> たかさチャレンジ！
         </button>
@@ -847,8 +886,9 @@
           <span>📏</span><span id="live-height-text">0cm</span>
         </div>
         <div class="height-best-badge" id="live-best-badge">
-          👑 いままでのベスト：0cm
+          👑 ベスト：0cm
         </div>
+        <div class="height-best-badge" id="live-drops-left">🥄 のこり 12こ</div>
       </div>
 
       <!-- 物理パフェステージ -->
@@ -890,6 +930,7 @@
         <div class="result-stars" id="result-stars">⭐⭐⭐</div>
         <div class="result-score" id="result-score">300 てん</div>
         <div class="result-rank-text" id="result-rank">でんせつの パフェマスター！✨</div>
+        <div class="result-extra" id="result-extra" style="display:none;"></div>
       </div>
 
       <!-- 新カップ解放通知 -->
@@ -1191,7 +1232,15 @@
     let selectedCup = ParfaitGameLogic.CUPS[0];
     // 進行状況（クリア回数・解放済みカップ・選択中カップ）をブラウザに保存して復元する
     const savedProgress = ParfaitGameLogic.loadProgress(localStorage);
+    let progress = savedProgress;
     let totalClears = savedProgress.totalClears;
+    let selectedDay = progress.maxDay;
+
+    function persistProgress() {
+      progress.totalClears = totalClears;
+      progress.selectedCupId = selectedCup ? selectedCup.id : progress.selectedCupId;
+      ParfaitGameLogic.saveProgress(localStorage, progress);
+    }
     ParfaitGameLogic.checkCupUnlock(totalClears, ParfaitGameLogic.CUPS);
     let cupGeom = null;
 
@@ -1199,10 +1248,14 @@
     const PX_PER_CM = 6;
     let currentHeightCm = 0;
     let bestHeightRecord = 0;
+    // 旧版のベスト（parfait_best_height）は、保存していたカップのベストとして 1 度だけ引き継ぐ（旧キーは消さない）
     try {
-      bestHeightRecord = parseInt(localStorage.getItem('parfait_best_height') || '0', 10) || 0;
-    } catch (e) {
-      bestHeightRecord = 0;
+      const oldBest = localStorage.getItem('parfait_best_height');
+      progress.bestByCup = ParfaitGameLogic.migrateBestHeight(oldBest, progress.selectedCupId || 'cup1', progress.bestByCup);
+    } catch (e) { /* 読めない環境では引き継がない */ }
+
+    function refreshBestForCup() {
+      bestHeightRecord = (selectedCup && progress.bestByCup[selectedCup.id]) || 0;
     }
 
     function resizeStage() {
@@ -1224,17 +1277,20 @@
       }
     }
 
-    function spawnIngredient(ingId) {
+    function spawnIngredient(ingId, dropX = null) {
       const ing = ParfaitGameLogic.INGREDIENTS.find(i => i.id === ingId);
       if (!ing || !cupGeom) return;
 
       const rect = stageWrap.getBoundingClientRect();
       const cx = rect.width / 2;
-      const startX = cx + (Math.random() - 0.5) * 40;
-      const startY = 30;
+      // スプーンから落とすときは狙った x のまま（横の初速も小さく）、じゆうにつくるは真ん中あたりから
+      const aimed = Number.isFinite(dropX);
+      const startX = aimed ? dropX : cx + (Math.random() - 0.5) * 40;
+      // 落ちはじめはカップの上端から一定の距離（画面の高さで落ちる距離が変わらない）
+      const startY = currentSpawnY();
 
       const body = ParfaitPhysics.createBody(ing, startX, startY, {
-        vx: (Math.random() - 0.5) * 1.5,
+        vx: aimed ? (Math.random() - 0.5) * 0.3 : (Math.random() - 0.5) * 1.5,
         vy: 2.5,
         rot: (Math.random() - 0.5) * 0.4,
         vRot: (Math.random() - 0.5) * 0.08
@@ -1244,24 +1300,167 @@
       sound.playPop(1 + bodies.length * 0.05);
     }
 
-    // 目盛り線（ものさしルーラー）とベスト記録ラインの描画
+    /* ゆらゆらスプーン: おみせやさん・たかさチャレンジでは、材料をスプーンに乗せ、タップした位置で落とす */
+    let spoon = null; // { ingId, startedAt, periodMs }
+
+    // 落ちはじめの y（カップの縁かタワーのいちばん上の高いほうから一定の距離）
+    function currentSpawnY() {
+      return ParfaitGameLogic.getSpawnY(cupGeom.topY, ParfaitGameLogic.getTowerTopY(bodies));
+    }
+
+    function usesSpoon() {
+      return State.mode === 'shop' || State.mode === 'height';
+    }
+
+    function currentSpoonPeriod() {
+      if (State.mode === 'shop') return ParfaitGameLogic.getDayConfig(State.day || 1).spoonPeriodMs;
+      if (State.mode === 'height') return ParfaitGameLogic.getHeightSpoonPeriod(State.heightDrops || 0);
+      return ParfaitGameLogic.getDayConfig(1).spoonPeriodMs;
+    }
+
+    function currentSpoonX(now = performance.now()) {
+      if (!spoon || !cupGeom) return null;
+      const amp = ParfaitGameLogic.getSpoonAmplitude(selectedCup.topWidth);
+      return ParfaitGameLogic.getSpoonX(now - spoon.startedAt, cupGeom.cx, amp, spoon.periodMs);
+    }
+
+    // たかさチャレンジの数を 0 に戻す（やりなおし・ぜんぶすてる・カップの替え）。待っている自動の記録も取り消す
+    function resetHeightDrops() {
+      State.heightDrops = 0;
+      State.heightRun = (State.heightRun || 0) + 1;
+      updateDropsLeft();
+    }
+
+    // たかさチャレンジの のこりの数を出す
+    function updateDropsLeft() {
+      const el = document.getElementById('live-drops-left');
+      if (!el) return;
+      const left = Math.max(0, ParfaitGameLogic.HEIGHT_DROPS - (State.heightDrops || 0));
+      el.textContent = left > 0 ? `🥄 のこり ${left}こ` : '🥄 おしまい！';
+    }
+
+    function putOnSpoon(ingId) {
+      if (!cupGeom || State.isServing) return;
+      if (State.mode === 'height' && (State.heightDrops || 0) >= ParfaitGameLogic.HEIGHT_DROPS) {
+        showStageToast('12こ つかったよ！ きろくを みてね📏');
+        return;
+      }
+      if (spoon) {
+        // 乗っている材料を差し替える（往復の位置はそのまま）
+        spoon.ingId = ingId;
+      } else {
+        spoon = { ingId, startedAt: performance.now(), periodMs: currentSpoonPeriod() };
+      }
+      sound.playClick();
+    }
+
+    function dropFromSpoon() {
+      if (!spoon || State.isServing) return;
+      const x = currentSpoonX();
+      const ingId = spoon.ingId;
+      spoon = null;
+      spawnIngredient(ingId, x);
+      if (State.mode === 'height') {
+        State.heightDrops = (State.heightDrops || 0) + 1;
+        updateDropsLeft();
+        if (State.heightDrops >= ParfaitGameLogic.HEIGHT_DROPS) {
+          // さいごの 1 こが落ち着くのを待ってから、自動で記録を出す
+          showStageToast('さいごの 1こ！ どこまで のびるかな？');
+          const run = State.heightRun;
+          setTimeout(() => {
+            if (State.mode !== 'height' || State.isServing || State.heightRun !== run) return;
+            State.isServing = true;
+            showHeightResult();
+          }, 2600);
+        }
+      }
+    }
+
+    function onPaletteTap(ingId) {
+      if (usesSpoon()) putOnSpoon(ingId);
+      else spawnIngredient(ingId);
+    }
+
+    function drawSpoon(spawnY) {
+      if (!spoon) return;
+      const ing = ParfaitGameLogic.INGREDIENTS.find(i => i.id === spoon.ingId);
+      const x = currentSpoonX();
+      if (!ing || x === null) return;
+      stageCtx.save();
+      // 落ちる先のガイド（点線）
+      stageCtx.strokeStyle = 'rgba(255, 77, 136, 0.35)';
+      stageCtx.lineWidth = 2;
+      stageCtx.setLineDash([4, 6]);
+      stageCtx.beginPath();
+      stageCtx.moveTo(x, spawnY + ing.radius);
+      stageCtx.lineTo(x, cupGeom.bottomY);
+      stageCtx.stroke();
+      stageCtx.setLineDash([]);
+      // スプーンと材料
+      stageCtx.textAlign = 'center';
+      stageCtx.textBaseline = 'middle';
+      stageCtx.font = `${Math.floor(ing.radius * 1.6)}px 'Apple Color Emoji', 'Segoe UI Emoji', sans-serif`;
+      // 右半分では左右を反転して材料の左に描く（柄が右のものさしに重ならないように）
+      const flip = x > cupGeom.cx;
+      stageCtx.save();
+      stageCtx.translate(x, spawnY - ing.radius * 0.6);
+      if (flip) stageCtx.scale(-1, 1);
+      stageCtx.fillText('🥄', ing.radius * 0.9, 0);
+      stageCtx.restore();
+      stageCtx.font = `${Math.floor(ing.radius * 2.05)}px 'M PLUS Rounded 1c', 'Apple Color Emoji', 'Segoe UI Emoji', sans-serif`;
+      stageCtx.fillText(ing.icon, x, spawnY);
+      // 案内（はじめての子が「押したのに落ちない」と迷わないように）
+      stageCtx.font = "900 15px 'M PLUS Rounded 1c', sans-serif";
+      stageCtx.lineWidth = 4;
+      stageCtx.strokeStyle = '#fff';
+      stageCtx.fillStyle = '#ff4d88';
+      // カップの縁のすぐ上（材料が積まれていなければ空いている所。積まれていたら材料の上に重ねて読めるよう白で縁どる）
+      const hintY = cupGeom.topY - 18;
+      stageCtx.strokeText('👆 タップで おとす！', cupGeom.cx, hintY);
+      stageCtx.fillText('👆 タップで おとす！', cupGeom.cx, hintY);
+      stageCtx.restore();
+    }
+
+    /* タワーが高くなったら画面を引く（描画だけ。物理の座標は変えない） */
+    let viewScale = 1;
+    const view = { left: 0, right: 0, top: 0 };
+
+    function updateViewScale(rect) {
+      const pivotY = cupGeom.cy + selectedCup.stemHeight + 14;
+      const highest = ParfaitGameLogic.getTowerTopY(bodies);
+      let target = ParfaitGameLogic.getViewScale(highest, pivotY, rect.height);
+      // スプーンを持っている間は、スプーンの材料も画面に入れる（上に少しだけ余白）
+      if (spoon) {
+        const ing = ParfaitGameLogic.INGREDIENTS.find(i => i.id === spoon.ingId);
+        const spoonTop = currentSpawnY() - (ing ? ing.radius : 28) - 6;
+        target = Math.min(target, ParfaitGameLogic.getViewScale(spoonTop, pivotY, rect.height, 0.5, 0.01));
+      }
+      viewScale += (target - viewScale) * 0.1;
+      if (Math.abs(target - viewScale) < 0.001) viewScale = target;
+      view.left = cupGeom.cx - cupGeom.cx / viewScale;
+      view.right = cupGeom.cx + (rect.width - cupGeom.cx) / viewScale;
+      view.top = pivotY - pivotY / viewScale;
+      return pivotY;
+    }
+
+    // 目盛り線（ものさしルーラー）とベスト記録ラインの描画（座標は描画の倍率をかける前の世界の座標）
     function drawRulerAndRecord(rect, bottomY) {
-      const rulerX = rect.width - 32;
+      const rulerX = view.right - 32;
 
       stageCtx.save();
       // ルーラー背景ガイドライン
       stageCtx.strokeStyle = 'rgba(255, 140, 180, 0.35)';
       stageCtx.lineWidth = 2;
       stageCtx.beginPath();
-      stageCtx.moveTo(rulerX, 20);
+      stageCtx.moveTo(rulerX, view.top + 20);
       stageCtx.lineTo(rulerX, bottomY);
       stageCtx.stroke();
 
       // 5cm / 10cm ごとの目盛り
-      const maxCm = Math.floor(bottomY / PX_PER_CM);
+      const maxCm = Math.floor((bottomY - view.top) / PX_PER_CM);
       for (let cm = 5; cm <= maxCm; cm += 5) {
         const y = bottomY - cm * PX_PER_CM;
-        if (y < 20) break;
+        if (y < view.top + 20) break;
 
         const isMajor = cm % 10 === 0;
         stageCtx.strokeStyle = isMajor ? 'rgba(255, 80, 140, 0.7)' : 'rgba(255, 160, 190, 0.45)';
@@ -1284,40 +1483,40 @@
       // ベスト記録ラインの描画（bestHeightRecord > 0 のとき）
       if (bestHeightRecord > 0) {
         const bestY = bottomY - bestHeightRecord * PX_PER_CM;
-        if (bestY > 20) {
+        if (bestY > view.top + 20) {
           stageCtx.strokeStyle = '#ff9900';
           stageCtx.lineWidth = 2;
           stageCtx.setLineDash([6, 4]);
           stageCtx.beginPath();
-          stageCtx.moveTo(20, bestY);
-          stageCtx.lineTo(rect.width - 20, bestY);
+          stageCtx.moveTo(view.left + 20, bestY);
+          stageCtx.lineTo(view.right - 20, bestY);
           stageCtx.stroke();
           stageCtx.setLineDash([]);
 
           // 👑 ベストバッジ
           stageCtx.fillStyle = '#ff9900';
           stageCtx.beginPath();
-          stageCtx.roundRect(rect.width - 110, bestY - 10, 85, 20, 10);
+          stageCtx.roundRect(view.right - 110, bestY - 10, 85, 20, 10);
           stageCtx.fill();
 
           stageCtx.font = "900 10px 'M PLUS Rounded 1c', sans-serif";
           stageCtx.fillStyle = '#fff';
           stageCtx.textAlign = 'center';
           stageCtx.textBaseline = 'middle';
-          stageCtx.fillText(`👑 ${bestHeightRecord}cm`, rect.width - 67, bestY);
+          stageCtx.fillText(`👑 ${bestHeightRecord}cm`, view.right - 67, bestY);
         }
       }
 
       // 現在の高さライン（トッピングがある場合）
       if (currentHeightCm > 0) {
         const curY = bottomY - currentHeightCm * PX_PER_CM;
-        if (curY > 15) {
+        if (curY > view.top + 15) {
           stageCtx.strokeStyle = 'rgba(255, 60, 120, 0.45)';
           stageCtx.lineWidth = 1.5;
           stageCtx.setLineDash([3, 3]);
           stageCtx.beginPath();
-          stageCtx.moveTo(30, curY);
-          stageCtx.lineTo(rect.width - 45, curY);
+          stageCtx.moveTo(view.left + 30, curY);
+          stageCtx.lineTo(view.right - 45, curY);
           stageCtx.stroke();
           stageCtx.setLineDash([]);
         }
@@ -1333,6 +1532,13 @@
       if (!cupGeom) return;
       const cup = selectedCup;
       const { cx, cy, topY, bottomY, leftTopX, rightTopX, leftBotX, rightBotX } = cupGeom;
+
+      // タワーが高くなったら、カップの台座を軸に縮めて描く
+      const pivotY = updateViewScale(rect);
+      stageCtx.save();
+      stageCtx.translate(cx, pivotY);
+      stageCtx.scale(viewScale, viewScale);
+      stageCtx.translate(-cx, -pivotY);
 
       // ものさしルーラー＆記録ラインを描画（背景側）
       drawRulerAndRecord(rect, bottomY);
@@ -1396,12 +1602,18 @@
       stageCtx.stroke();
 
       stageCtx.restore();
+
+      // 4. ゆらゆらスプーン（いちばん手前）
+      drawSpoon(currentSpawnY());
+
+      stageCtx.restore();
     }
 
     function stageLoop() {
       if (cupGeom) {
         const res = ParfaitPhysics.stepSimulation(bodies, cupGeom, { subSteps: 6 });
         if (res.spilledCount > 0) {
+          if (State.mode === 'shop' && !State.isServing) State.spilled = (State.spilled || 0) + res.spilledCount;
           sound.playFall();
           showStageToast('あっ！こぼれちゃった！💦');
         }
@@ -1463,7 +1675,31 @@
     const newRecordCardBanner = document.getElementById('new-record-card-banner');
 
     function updateTitleBestRecord() {
-      titleBestRecordText.textContent = `さいこうきろく：${bestHeightRecord}cm`;
+      titleBestRecordText.textContent = `このカップの さいこうきろく：${bestHeightRecord}cm`;
+      renderDayPicker();
+    }
+
+    function renderDayPicker() {
+      const box = document.getElementById('day-picker');
+      if (!box) return;
+      box.innerHTML = '';
+      if (progress.maxDay <= 1) { box.style.display = 'none'; return; }
+      box.style.display = 'flex';
+      if (selectedDay > progress.maxDay || selectedDay < 1) selectedDay = progress.maxDay;
+      for (let d = 1; d <= progress.maxDay; d++) {
+        const chip = document.createElement('button');
+        chip.className = `day-chip ${d === selectedDay ? 'selected' : ''}`;
+        const st = progress.dayStars[String(d)] || 0;
+        chip.textContent = `${d}にちめ ${st ? '⭐'.repeat(st) : '🆕'}`;
+        chip.addEventListener('click', () => {
+          sound.playClick();
+          selectedDay = d;
+          renderDayPicker();
+        });
+        box.appendChild(chip);
+      }
+      const sel = box.querySelector('.day-chip.selected');
+      if (sel && sel.scrollIntoView) sel.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
 
     function showStageToast(text, isRecord = false) {
@@ -1483,7 +1719,7 @@
           <span class="icon">${item.icon}</span>
           <span class="name">${item.name}</span>
         `;
-        btn.addEventListener('click', () => spawnIngredient(item.id));
+        btn.addEventListener('click', () => onPaletteTap(item.id));
         palette.appendChild(btn);
       });
     }
@@ -1491,6 +1727,8 @@
     function switchScreen(screen) {
       [screenTitle, screenGame, screenResult].forEach(s => s.classList.remove('active'));
       screen.classList.add('active');
+      spoon = null;
+      viewScale = 1;
       if (screen === screenTitle) {
         btnHome.style.display = 'none';
         badgeText.textContent = 'パフェやさん';
@@ -1510,11 +1748,16 @@
       State.customerTurn = 0;
       State.totalScore = 0;
       State.isServing = false;
+      State.day = selectedDay;
+      State.dayConfig = ParfaitGameLogic.getDayConfig(State.day);
+      State.maxCustomers = State.dayConfig.customers;
+      State.netaUsed = false;
+      State.spilled = 0;
       bodies = [];
       customerPanel.style.display = 'flex';
       heightChallengePanel.style.display = 'none';
       btnServe.innerHTML = '<span>✨</span> はい、どうぞ！';
-      badgeText.textContent = `おみせやさん (1/${State.maxCustomers})`;
+      badgeText.textContent = `おみせやさん ${State.day}にちめ (1/${State.maxCustomers})`;
       switchScreen(screenGame);
       requestAnimationFrame(resizeStage);
       setTimeout(resizeStage, 120);
@@ -1526,12 +1769,13 @@
       sound.startBgm();
       State.mode = 'height';
       State.isServing = false;
+      resetHeightDrops();
       bodies = [];
       currentHeightCm = 0;
       customerPanel.style.display = 'none';
       heightChallengePanel.style.display = 'flex';
       document.getElementById('live-height-text').textContent = '0cm';
-      document.getElementById('live-best-badge').textContent = `👑 いままでのベスト：${bestHeightRecord}cm`;
+      document.getElementById('live-best-badge').textContent = `👑 ベスト：${bestHeightRecord}cm`;
       btnServe.innerHTML = '<span>📸</span> きろくを のこす！';
       badgeText.textContent = 'たかさチャレンジ！';
       switchScreen(screenGame);
@@ -1573,16 +1817,25 @@
       State.isServing = false;
       orderProgressKey = '';
       State.customerTurn++;
-      badgeText.textContent = `おみせやさん (${State.customerTurn}/${State.maxCustomers})`;
+      spoon = null;
+      badgeText.textContent = `おみせやさん ${State.day}にちめ (${State.customerTurn}/${State.maxCustomers})`;
       bodies = [];
 
-      const cust = ParfaitGameLogic.CUSTOMERS[Math.floor(Math.random() * ParfaitGameLogic.CUSTOMERS.length)];
+      // へんてこ注文: 2 にちめから、1 日に 1 人まで、おばけさんが ネタ食材入りの注文をする
+      const cfg = State.dayConfig || ParfaitGameLogic.getDayConfig(1);
+      const isNetaOrder = !State.netaUsed && State.customerTurn >= 2 && Math.random() < cfg.netaChance;
+      if (isNetaOrder) State.netaUsed = true;
+      let cust = ParfaitGameLogic.CUSTOMERS[Math.floor(Math.random() * ParfaitGameLogic.CUSTOMERS.length)];
+      if (isNetaOrder) cust = { name: 'おばけさん', avatar: '👻' };
       State.currentCustomer = cust;
       customerAvatar.textContent = cust.avatar;
       customerAvatar.className = 'customer-avatar';
       customerName.textContent = `${cust.name} の ちゅうもん`;
 
-      State.order = ParfaitGameLogic.generateOrder(State.customerTurn, ParfaitGameLogic.INGREDIENTS);
+      // 1 日の 3 人目は 1 個ふえる（5 個が上限）
+      const len = Math.min(5, cfg.orderLen + (State.customerTurn === State.maxCustomers ? 1 : 0));
+      State.order = ParfaitGameLogic.generateOrder(State.customerTurn, ParfaitGameLogic.INGREDIENTS, len,
+        { netaCount: isNetaOrder ? 1 : 0 });
 
       orderItems.innerHTML = '';
       State.order.forEach((id, idx) => {
@@ -1666,8 +1919,9 @@
       const isNewRecord = ParfaitGameLogic.checkNewRecord(currentHeightCm, bestHeightRecord);
       if (isNewRecord) {
         bestHeightRecord = currentHeightCm;
-        try { localStorage.setItem('parfait_best_height', bestHeightRecord.toString()); } catch (e) { /* 保存できない環境では記録なしで続行 */ }
-        document.getElementById('live-best-badge').textContent = `👑 いままでのベスト：${bestHeightRecord}cm`;
+        progress.bestByCup[selectedCup.id] = bestHeightRecord;
+        persistProgress();
+        document.getElementById('live-best-badge').textContent = `👑 ベスト：${bestHeightRecord}cm`;
         updateTitleBestRecord();
         sound.playRecord();
       } else {
@@ -1675,6 +1929,7 @@
       }
       fireConfetti();
 
+      document.getElementById('result-extra').style.display = 'none';
       document.getElementById('result-badge-text').textContent = 'たかさきろく はっぴょう！';
       document.getElementById('result-title-text').textContent = 'パフェタワー かんせい！';
       document.getElementById('result-score').textContent = `${currentHeightCm} cm`;
@@ -1692,7 +1947,7 @@
       sound.playSuccess();
       fireConfetti();
       totalClears++;
-      ParfaitGameLogic.saveProgress(localStorage, { totalClears, selectedCupId: selectedCup.id });
+      persistProgress();
 
       const newlyUnlocked = ParfaitGameLogic.checkCupUnlock(totalClears, ParfaitGameLogic.CUPS);
       const banner = document.getElementById('cup-unlock-banner');
@@ -1711,8 +1966,21 @@
       document.getElementById('result-score').textContent = `${State.totalScore} てん`;
 
       const rank = ParfaitGameLogic.getShopRank(State.totalScore);
-      document.getElementById('result-stars').textContent = rank.stars;
+      const stars = ParfaitGameLogic.getDayStars(State.totalScore, State.maxCustomers * 100);
+      const prevMax = progress.maxDay;
+      progress = ParfaitGameLogic.recordDayResult(progress, State.day, stars);
+      persistProgress();
+      const opened = progress.maxDay > prevMax;
+      if (opened) selectedDay = progress.maxDay;
+      document.getElementById('result-stars').textContent = '⭐'.repeat(stars);
       document.getElementById('result-rank').textContent = rank.title;
+      const extra = [`${State.day}にちめ おしまい！`];
+      if (opened) extra.push(`🎉 ${progress.maxDay}にちめが ひらいたよ！（ちゅうもんが ふえるよ）`);
+      else if (stars < 2) extra.push('⭐2つで つぎの ひが ひらくよ！');
+      if (State.spilled > 0) extra.push(`💦 こぼれちゃった：${State.spilled}こ`);
+      const extraEl = document.getElementById('result-extra');
+      extraEl.innerHTML = extra.map(t => `<div>${t}</div>`).join('');
+      extraEl.style.display = 'block';
 
       switchScreen(screenResult);
     }
@@ -1721,6 +1989,7 @@
       const inCupBodies = bodies.filter(b => b.inCup);
       const res = ParfaitGameLogic.getFreeResult(inCupBodies.length);
       newRecordCardBanner.style.display = 'none';
+      document.getElementById('result-extra').style.display = 'none';
       document.getElementById('result-badge-text').textContent = 'じゆうにつくったよ！';
       document.getElementById('result-title-text').textContent = 'とくせいパフェ かんせい！';
       document.getElementById('result-stars').textContent = res.stars;
@@ -1738,6 +2007,7 @@
       // ゲーム中に別のカップへ替えると積み上がりが崩れるので、材料はまっさらにする
       if (cupChanged && bodies.length > 0) {
         bodies = [];
+        if (State.mode === 'height') resetHeightDrops();
         if (screenGame.classList.contains('active')) {
           showStageToast('カップを かえたよ！まっさらな カップで つくろう！🥣');
         }
@@ -1745,7 +2015,9 @@
       currentCupNameLabel.textContent = `いまのカップ：${cup.name}`;
       stageCupName.textContent = cup.shortName;
       titleCupDisplay.textContent = cup.icon;
-      ParfaitGameLogic.saveProgress(localStorage, { totalClears, selectedCupId: cup.id });
+      persistProgress();
+      refreshBestForCup();
+      updateTitleBestRecord();
       updateCupGeometry();
       renderModalCupList();
     }
@@ -1788,6 +2060,13 @@
       lastTouchEnd = now;
     }, { passive: false });
 
+    // ステージのどこをタップしても、スプーンの今の位置で落とす
+    stageWrap.addEventListener('pointerdown', (e) => {
+      if (!usesSpoon() || !spoon) return;
+      e.preventDefault();
+      dropFromSpoon();
+    });
+
     document.getElementById('btn-start-shop').addEventListener('click', () => {
       sound.playClick();
       startShopMode();
@@ -1817,13 +2096,14 @@
     btnClear.addEventListener('click', () => {
       sound.playClick();
       bodies = [];
+      if (State.mode === 'height' && !State.isServing) resetHeightDrops();
     });
 
     btnServe.addEventListener('click', submitParfait);
 
     document.getElementById('btn-retry').addEventListener('click', () => {
       sound.playClick();
-      if (State.mode === 'shop') startShopMode();
+      if (State.mode === 'shop') { selectedDay = State.day || selectedDay; startShopMode(); }
       else if (State.mode === 'height') startHeightMode();
       else startFreeMode();
     });
@@ -1845,10 +2125,12 @@
 
     document.getElementById('btn-reset-record').addEventListener('click', (e) => {
       e.stopPropagation();
-      if (!window.confirm('さいこうきろくを リセットしますか？')) return;
+      if (!window.confirm('このカップの さいこうきろくを リセットしますか？')) return;
       sound.playClick();
       bestHeightRecord = 0;
+      delete progress.bestByCup[selectedCup.id];
       try { localStorage.removeItem('parfait_best_height'); } catch (err) { /* 無視 */ }
+      persistProgress();
       updateTitleBestRecord();
       showStageToast('きろくを リセットしたよ！');
     });
