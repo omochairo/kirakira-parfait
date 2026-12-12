@@ -247,32 +247,32 @@ test('saveProgress / loadProgress: 進行状況の保存と復元', () => {
 
   // 保存して読み戻せること
   const s1 = fakeStorage();
-  ParfaitGameLogic.saveProgress(s1, { totalClears: 3, selectedCupId: 'cup3' });
-  assert.deepEqual(ParfaitGameLogic.loadProgress(s1), { totalClears: 3, selectedCupId: 'cup3' });
+  ParfaitGameLogic.saveProgress(s1, { totalClears: 3, selectedCupId: 'cup3', maxDay: 1, dayStars: {}, bestByCup: {} });
+  assert.deepEqual(ParfaitGameLogic.loadProgress(s1), { totalClears: 3, selectedCupId: 'cup3', maxDay: 1, dayStars: {}, bestByCup: {} });
 
   // 未指定フィールドは初期値で保存されること
   const s2 = fakeStorage();
   ParfaitGameLogic.saveProgress(s2, {});
-  assert.deepEqual(ParfaitGameLogic.loadProgress(s2), { totalClears: 0, selectedCupId: null });
+  assert.deepEqual(ParfaitGameLogic.loadProgress(s2), { totalClears: 0, selectedCupId: null, maxDay: 1, dayStars: {}, bestByCup: {} });
 
   // 何も保存されていない場合は初期値
   const s3 = fakeStorage();
-  assert.deepEqual(ParfaitGameLogic.loadProgress(s3), { totalClears: 0, selectedCupId: null });
+  assert.deepEqual(ParfaitGameLogic.loadProgress(s3), { totalClears: 0, selectedCupId: null, maxDay: 1, dayStars: {}, bestByCup: {} });
 
   // 一部のフィールドだけ保存されている場合は、欠けた分が初期値になること
   const s4 = fakeStorage({ [KEY]: '{"totalClears":2}' });
-  assert.deepEqual(ParfaitGameLogic.loadProgress(s4), { totalClears: 2, selectedCupId: null });
+  assert.deepEqual(ParfaitGameLogic.loadProgress(s4), { totalClears: 2, selectedCupId: null, maxDay: 1, dayStars: {}, bestByCup: {} });
 
   // 壊れたJSONの場合は例外なく初期値を返すこと
   const s5 = fakeStorage({ [KEY]: '{oops' });
-  assert.deepEqual(ParfaitGameLogic.loadProgress(s5), { totalClears: 0, selectedCupId: null });
+  assert.deepEqual(ParfaitGameLogic.loadProgress(s5), { totalClears: 0, selectedCupId: null, maxDay: 1, dayStars: {}, bestByCup: {} });
 
   // storage自体が例外を投げる環境（プライベートブラウズ等）でも例外なく動作すること
   const throwingStorage = {
     getItem: () => { throw new Error('blocked'); },
     setItem: () => { throw new Error('blocked'); }
   };
-  assert.deepEqual(ParfaitGameLogic.loadProgress(throwingStorage), { totalClears: 0, selectedCupId: null });
+  assert.deepEqual(ParfaitGameLogic.loadProgress(throwingStorage), { totalClears: 0, selectedCupId: null, maxDay: 1, dayStars: {}, bestByCup: {} });
   assert.doesNotThrow(() => ParfaitGameLogic.saveProgress(throwingStorage, { totalClears: 1, selectedCupId: 'cup2' }));
 });
 
